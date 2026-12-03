@@ -13,6 +13,8 @@ same words nearby.
    - **Name:** `divine-grace-chips`
    - **Database password:** press **Generate**, then save it in a safe place (password manager or notes)
    - **Region:** **West EU (London)** or **Central EU (Frankfurt)**: the closest to Nigeria
+   - **Data access:** keep **Enable Data API** ticked, and tick **Enable RLS on new tables automatically**.
+     “Grant API access to new tables automatically” can stay off: `schema.sql` gives each table exactly the access it needs.
 3. Press **Create new project** and wait about 2 minutes.
 4. Open **Project Settings → API Keys** (or **Data API**) and copy:
    - the **Project URL**, like `https://abcdxyz.supabase.co`

@@ -130,6 +130,20 @@ create table if not exists public.promo (
 );
 
 -- =====================================================================
+-- Access for the website (needed when "Grant API access to new tables
+-- automatically" is off). Row Level Security below decides WHICH rows.
+-- =====================================================================
+grant usage on schema public to anon, authenticated, service_role;
+grant select on public.products, public.stock, public.batches, public.reviews, public.promo to anon, authenticated;
+grant insert, update, delete on public.products, public.stock, public.batches, public.reviews, public.promo to authenticated;
+grant select, insert, update, delete on public.orders, public.order_items to authenticated;
+grant select on public.admins to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant all on all tables in schema public to service_role;          -- the order-email script (server only)
+grant all on all sequences in schema public to service_role;
+grant execute on function public.is_admin(), public.lagos_today() to anon, authenticated, service_role;
+
+-- =====================================================================
 -- Row Level Security
 -- =====================================================================
 alter table public.admins      enable row level security;
