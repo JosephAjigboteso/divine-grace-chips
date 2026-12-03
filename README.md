@@ -17,7 +17,7 @@ A static website (HTML, CSS, JavaScript; no build step) plus a front-end admin d
 | `script.js` | Site behaviour, product list, payment account details |
 | `admin.css`, `admin.js` | Admin dashboard styles and screens |
 | `admin-data.js` | The admin **data layer**: the only place the dashboard reads or saves data |
-| `stock.js` | Shared by shop and admin: product availability, **delivery batches** (open / close, the date and delivery locations customers see), and a demo inbox that passes shop orders to the admin |
+| `stock.js` | Shared by shop and admin: product availability, **delivery batches** (open / close, the date and delivery locations customers see), the **promo flyer** pop-up, pushed reviews, the product list, and a demo inbox that passes shop orders to the admin |
 | `asset/products/` | One folder of photos per product; see `asset/products/README.md` |
 | `asset/icons/`, `asset/og-image.jpg` | Browser icon and the link-preview card shown on WhatsApp etc. |
 
@@ -43,6 +43,8 @@ instead of using an old saved copy, so nobody sees a half-updated page.
   (e.g. `https://your-site.com/asset/og-image.jpg`). WhatsApp only shows the preview with a full address.
 - **Instagram & Facebook:** the footer icons don't link anywhere yet. In the footer of `index.html`,
   `products.html` and `order.html`, replace each `href="#"` with your page address and delete `data-soon`.
+- **Promo flyer:** set it in **Admin → Products → Promo flyer**. `asset/promo/sample-flyer.webp` is a made-up
+  sample (prices included) for trying the feature; don't publish it as a real offer.
 - **Sample reviews:** the home page starts with 5 sample reviews. Remove them in **Admin → Reviews** (bin icon)
   once you have pushed real ones.
 - **Admin:** `admin.html` uses a demo sign-in (`admin@divinegrace.ng` / `demo1234`) and sample orders saved
@@ -62,6 +64,7 @@ usable straight from this static site.
 | `products` | name, category, price, weight, description, available |
 | `product_images` | product photos, in order (Supabase Storage) |
 | `orders` | customer, phone, order type, delivery location, address, review, total, payment reference, status |
+| `promo` | the promo flyer: image (in storage), button link, show until, description, on/off |
 | `reviews` | reviews pushed to the home page: name, label, text, date, order (if it came from one). The site shows the newest 10 |
 | `order_items` | product, ripe/unripe, quantity, price at time of order |
 | `order_status_history` | each status change with its time (feeds the delivery charts) |

@@ -158,6 +158,7 @@
     renderProducts();
     startBatchCard();
     renderReviews();
+    loadPromoForm();
     const start = (location.hash || '').slice(1);
     go(VIEWS[start] ? start : 'overview');
   }
@@ -836,6 +837,7 @@
 
   function renderProducts() {
     $('productList').innerHTML = productsData.map(productRow).join('');
+    if (typeof refreshPromoLinks === 'function') refreshPromoLinks();
   }
 
   // redraw just one product (keeps unsaved edits on the others)
@@ -1174,6 +1176,89 @@
   });
   $('rvMore').addEventListener('click', () => { rvShown += 20; renderReviews(); });
   SiteReviews.onChange(renderReviews);
+
+  /* ======================= promo flyer =======================
+     The flyer pops up when customers open the home or products page
+     (script.js → setupPromo). Saved in the shared Promo store (stock.js).
+     BACKEND: upload the image to storage and save the settings in a `promo` row. */
+  const SAMPLE_FLYER = 'asset/promo/sample-flyer.webp';
+  let promoImage = '', promoNote = '', promoDirty = false;
+
+  function refreshPromoLinks(selected) {
+    const sel = $('promoLink'); const keep = selected !== undefined ? selected : sel.value;
+    sel.innerHTML = '<option value="none">No button</option><option value="order">Order now → order page</option>' +
+      productsData.map(p => `<option value="${esc(p.id)}">Order now → ${esc(p.name)}</option>`).join('');
+    sel.value = keep || 'order';
+    if (!sel.value) sel.value = 'order';                          // that product was deleted
+  }
+
+  const drawPromo = () => {
+    const has = !!promoImage;
+    $('promoEmpty').hidden = has; $('promoForm').hidden = !has;
+    if (has) { $('promoImg').src = promoImage; $('promoSize').textContent = promoNote; }
+    const saved = Promo.get();
+    const lab = promoDirty ? ['is-new', 'Not saved yet']
+      : !saved ? null
+      : Promo.ended(saved) ? ['is-closed', 'Ended']
+      : saved.show === false ? ['is-off', 'Hidden from customers'] : ['is-live', 'Live on the shop'];
+    const st = $('promoState'); st.hidden = !lab;
+    if (lab) { st.className = 'batch-state ' + lab[0]; st.textContent = lab[1]; }
+  };
+
+  function loadPromoForm() {
+    const p = Promo.get();
+    promoImage = p ? p.image : ''; promoNote = ''; promoDirty = false;
+    refreshPromoLinks(p ? p.link : 'order');
+    $('promoUntil').value = p ? p.until || '' : '';
+    $('promoAlt').value = p ? p.alt || '' : '';
+    $('promoShow').checked = p ? p.show !== false : true;
+    drawPromo();
+  }
+
+  const markPromo = () => { promoDirty = true; drawPromo(); };
+  ['promoLink', 'promoUntil', 'promoAlt', 'promoShow'].forEach(id => $(id).addEventListener('input', markPromo));
+  $('promoLink').addEventListener('change', markPromo);
+
+  $('promoFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !/^image\//.test(f.type)) return;
+    $('promoSize').textContent = 'Making WebP…';
+    try {
+      const ph = await processPhoto(f, false);                    // resized + WebP, background left as designed
+      promoImage = ph.src; promoNote = ph.note; markPromo();
+    } catch (err) { toast(`${f.name} could not be opened as a picture.`, 'bad'); drawPromo(); }
+  });
+
+  $('promoSample').addEventListener('click', () => {
+    promoImage = SAMPLE_FLYER; promoNote = 'Sample flyer';
+    if (!$('promoAlt').value) $('promoAlt').value = 'Christmas Special: Big Jar + Refill Pack 4k bundle, now ₦8,500';
+    refreshPromoLinks(productsData.some(p => p.id === 'big-jar') ? 'big-jar' : 'order');
+    markPromo();
+  });
+
+  $('promoForm').addEventListener('submit', e => {
+    e.preventDefault();
+    if (!promoImage) return;
+    const until = $('promoUntil').value;
+    const t = new Date(); const today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    if (until && until < today) { toast('“Show until” has already passed. Pick a later date or clear it.', 'bad'); $('promoUntil').focus(); return; }
+    const old = Promo.get();
+    const promo = {
+      id: old && old.image === promoImage ? old.id : 'p' + Date.now().toString(36),   // a new flyer shows again to everyone
+      image: promoImage, link: $('promoLink').value, until, alt: $('promoAlt').value.trim(), show: $('promoShow').checked
+    };
+    if (!Promo.save(promo)) { toast('This browser has no room for the flyer in demo mode. Try a smaller picture.', 'bad'); return; }
+    promoDirty = false; drawPromo();
+    toast(promo.show ? 'Flyer saved. Customers see it when they open the shop.' : 'Flyer saved, hidden from customers.');
+  });
+
+  $('promoRemove').addEventListener('click', async () => {
+    if (!Promo.get()) { loadPromoForm(); return; }               // nothing saved yet: just clear
+    if (!(await askConfirm({ title: 'Remove the flyer?', text: 'Customers will stop seeing it straight away.', yes: 'Remove flyer', danger: true }))) return;
+    Promo.remove(); loadPromoForm(); toast('Flyer removed');
+  });
+
+  Promo.onChange(() => { if (!promoDirty) loadPromoForm(); });
 
   /* ======================= shared keyboard ======================= */
   document.addEventListener('keydown', e => {

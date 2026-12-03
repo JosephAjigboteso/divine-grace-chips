@@ -277,3 +277,30 @@ const SiteReviews = (() => {
     onChange: fn => window.addEventListener('storage', e => { if (e.key === KEY) fn(); })
   };
 })();
+
+/* ============================================================
+   PROMO FLYER — a promotion that pops up when customers open the shop
+   ------------------------------------------------------------
+   Set by the admin (Products → Promo flyer):
+     image   the flyer (WebP address)       alt     short description for screen readers
+     link    'none' | 'order' | a product id (the flyer's "Order now" button)
+     until   'YYYY-MM-DD' last day to show (optional)
+     show    true/false                     id      changes with every new flyer
+   Customers see it once per visit on the home and products pages.
+   Demo storage: this browser. BACKEND: a `promo` row + photo storage.
+   ============================================================ */
+const Promo = (() => {
+  const KEY = 'dg-promo-v1';
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  return {
+    get: () => read(),
+    // false when the browser has no room left (flyer photos are large)
+    save: promo => { try { localStorage.setItem(KEY, JSON.stringify(promo)); return true; } catch (e) { return false; } },
+    remove: () => { try { localStorage.removeItem(KEY); } catch (e) {} },
+    ended: p => !!(p && p.until && p.until < today()),
+    // the flyer customers should see right now, or null
+    active: () => { const p = read(); return p && p.image && p.show !== false && !(p.until && p.until < today()) ? p : null; },
+    onChange: fn => window.addEventListener('storage', e => { if (e.key === KEY) fn(); })
+  };
+})();

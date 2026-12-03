@@ -1335,6 +1335,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('#year').forEach(el => el.textContent = new Date().getFullYear());
   setupFooter();
   setupLateImages();
+  setupPromo();
 });
 
 /* ---------- FOOTER ----------
@@ -1369,4 +1370,58 @@ function setupLateImages() {
     if (e.isIntersecting) { show(e.target); io.unobserve(e.target); }
   }), { rootMargin: '600px 0px' });
   items.forEach(el => io.observe(el));
+}
+
+/* ---------- PROMO FLYER ----------
+   The admin's flyer (stock.js → Promo) pops up when a customer opens the
+   home or products page, once per visit. Close with ✕, "Maybe later",
+   a tap outside the flyer, or Esc. */
+function setupPromo() {
+  if (typeof Promo === 'undefined') return;
+  const onShopPage = document.body.classList.contains('home-page') || document.getElementById('sachetGrid');
+  if (!onShopPage) return;
+  const promo = Promo.active(); if (!promo) return;
+  const SEEN = 'dg-promo-seen';
+  try { if (sessionStorage.getItem(SEEN) === promo.id) return; } catch (e) {}
+
+  const product = (typeof products !== 'undefined' ? products : []).find(x => x.id === promo.link);
+  const href = promo.link === 'order' ? 'order.html' : product ? `order.html?product=${encodeURIComponent(product.id)}` : '';
+  const pop = document.createElement('div');
+  pop.className = 'promo-pop';
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-modal', 'true'); pop.setAttribute('aria-label', 'Special offer');
+  pop.innerHTML = `
+    <div class="promo-card">
+      <button type="button" class="promo-close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      <img alt="">
+      <div class="promo-actions">
+        ${href ? '<a class="btn btn-primary promo-go">Order now <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>' : ''}
+        <button type="button" class="btn promo-later">Maybe later</button>
+      </div>
+    </div>`;
+  const img = pop.querySelector('img');
+  img.src = promo.image; img.alt = promo.alt || 'Special offer from Divine Grace Chips';
+  if (href) pop.querySelector('.promo-go').href = href;
+
+  const before = document.activeElement;
+  const close = () => {
+    pop.classList.remove('is-open');
+    document.body.classList.remove('viewer-open');
+    document.removeEventListener('keydown', onKey);
+    setTimeout(() => pop.remove(), 250);
+    if (before && before.focus) before.focus();
+  };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  pop.addEventListener('click', e => { if (e.target === pop) close(); });
+  pop.querySelector('.promo-close').addEventListener('click', close);
+  pop.querySelector('.promo-later').addEventListener('click', close);
+  try { sessionStorage.setItem(SEEN, promo.id); } catch (e) {}
+
+  // show it once the flyer has loaded, so it never pops up empty
+  const show = () => {
+    document.body.appendChild(pop);
+    document.body.classList.add('viewer-open');
+    document.addEventListener('keydown', onKey);
+    requestAnimationFrame(() => { pop.classList.add('is-open'); pop.querySelector('.promo-close').focus({ preventScroll: true }); });
+  };
+  if (img.complete && img.naturalWidth) show(); else { img.onload = show; img.onerror = () => {}; }
 }

@@ -4202,3 +4202,72 @@ h1, h2, h3 {
   filter: var(--tile-shadow);
 }
 .product-card.is-sold-out .product-image img { filter: grayscale(0.85) var(--tile-shadow); }
+
+/* ---------- PROMO FLYER POP-UP ---------- */
+.promo-pop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(20, 17, 12, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.promo-pop.is-open { opacity: 1; }
+.promo-card {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  width: min(440px, 100%);
+  transform: translateY(14px) scale(0.98);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.promo-pop.is-open .promo-card { transform: none; }
+.promo-card img {
+  display: block;
+  width: 100%;
+  max-height: calc(100vh - 150px);
+  max-height: calc(100dvh - 150px);
+  object-fit: contain;
+  border-radius: 20px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+.promo-close {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 18px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  transition: transform var(--transition);
+}
+.promo-close:hover { transform: rotate(90deg); }
+.promo-actions { display: flex; gap: 10px; width: 100%; }
+.promo-actions .btn { flex: 1; justify-content: center; }
+.promo-later {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.promo-later:hover { background: rgba(255, 255, 255, 0.24); }
+@media (max-width: 700px) {
+  .promo-card { width: min(92vw, 420px); }
+  .promo-close { top: -12px; right: -8px; }
+  .promo-card img { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo-pop, .promo-card { transition: none; }
+}
