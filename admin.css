@@ -1548,3 +1548,8 @@
   .promo-foot .btn { flex: 1; justify-content: center; }
   .promo-drop { width: 100%; }
 }
+
+/* connected to Supabase */
+.demo-pill.is-live { border-style: solid; border-color: color-mix(in srgb, var(--st-good) 40%, var(--border)); color: var(--st-good); }
+.d-receipt { margin-top: 6px; }
+.demo-note[hidden] { display: none; }

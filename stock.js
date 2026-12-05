@@ -1,4 +1,22 @@
 /* ============================================================
+   CONNECTED (SUPABASE) OR DEMO MODE
+   ------------------------------------------------------------
+   When supabase-config.js holds your project address, backend.js fills
+   these stores from Supabase and sends every change back to it
+   (remote mode). Without it, everything is saved in this browser only
+   (demo mode). DataEvents tells the pages when fresh data has arrived.
+   ============================================================ */
+const DataEvents = (() => {
+  const subs = {};
+  return {
+    on: (kind, fn) => { (subs[kind] = subs[kind] || []).push(fn); },
+    emit: kind => (subs[kind] || []).forEach(fn => { try { fn(); } catch (e) { console.error(e); } })
+  };
+})();
+const isRemote = () => typeof Backend !== 'undefined' && Backend.enabled;
+const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* ============================================================
    STOCK — what can be ordered right now
    ------------------------------------------------------------
    Shared by the shop (products + order pages) and the admin.
@@ -28,7 +46,7 @@ const Stock = (() => {
     try { memory = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { memory = {}; }
     return memory;
   };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(memory)); } catch (e) {} };
+  const save = () => { if (isRemote()) return; try { localStorage.setItem(KEY, JSON.stringify(memory)); } catch (e) {} };
 
   const hasTypes = product => !/potato/i.test(product.name);   // plantain packs come ripe or unripe
   const DEFAULT = { status: 'full', types: 'both', qty: {} };
@@ -42,6 +60,7 @@ const Stock = (() => {
       qty: Object.fromEntries(Object.entries(entry.qty || {}).map(([k, v]) => [k, Math.max(0, Math.floor(Number(v) || 0))]))
     };
     save();
+    if (isRemote()) Backend.saveStock(id, load()[id]);
     return get(id);
   };
 
@@ -78,6 +97,7 @@ const Stock = (() => {
 
   // after an order is placed: take the packs off limited stock
   const take = (lines, productList) => {
+    if (isRemote()) return;                                   // the database takes the packs off when the order is placed
     lines.forEach(line => {
       const product = productList.find(p => p.id === line.id);
       if (!product) return;
@@ -91,9 +111,13 @@ const Stock = (() => {
   };
 
   // another tab (e.g. the admin) changed the stock
-  const onChange = fn => window.addEventListener('storage', e => { if (e.key === KEY) { memory = null; fn(); } });
+  const onChange = fn => {
+    window.addEventListener('storage', e => { if (e.key === KEY && !isRemote()) { memory = null; fn(); } });
+    DataEvents.on('stock', fn);
+  };
+  const hydrate = map => { memory = map || {}; };
 
-  return { get, set, hasTypes, typesFor, left, orderableTypes, soldOut, totalLeft, label, take, onChange };
+  return { get, set, hasTypes, typesFor, left, orderableTypes, soldOut, totalLeft, label, take, onChange, hydrate };
 })();
 
 /* ============================================================
@@ -119,7 +143,7 @@ const Batch = (() => {
     if (!Array.isArray(memory.list)) memory.list = [];
     return memory;
   };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(memory)); } catch (e) {} };
+  const save = () => { if (isRemote()) return; try { localStorage.setItem(KEY, JSON.stringify(memory)); } catch (e) {} };
   const clone = v => JSON.parse(JSON.stringify(v));
 
   // 'YYYY-MM-DD' → a local date (no time-zone shift)
@@ -161,9 +185,10 @@ const Batch = (() => {
   const create = ({ date, closes = '', note = '', show = true, pickups, home = true }) => {
     if (load().list.some(b => b.status === 'open')) throw new Error('Close the current batch first.');
     const number = load().list.reduce((n, b) => Math.max(n, b.number), 0) + 1;
-    const b = { id: 'b' + Date.now().toString(36), number, date, closes, note: (note || '').trim(), show: show !== false,
+    const b = { id: isRemote() ? newId() : 'b' + Date.now().toString(36), number, date, closes, note: (note || '').trim(), show: show !== false,
       pickups: pickups ? cleanPickups(pickups) : places().pickups, home: home !== false, status: 'open', openedAt: new Date().toISOString() };
     load().list.push(b); save();
+    if (isRemote()) Backend.insertBatch(b);
     return clone(b);
   };
 
@@ -171,17 +196,20 @@ const Batch = (() => {
     const b = load().list.find(x => x.id === id); if (!b) return null;
     ['date', 'closes', 'note', 'show', 'home'].forEach(k => { if (k in fields) b[k] = k === 'note' ? (fields[k] || '').trim() : fields[k]; });
     if ('pickups' in fields) b.pickups = cleanPickups(fields.pickups);
-    save(); return clone(b);
+    save();
+    if (isRemote()) Backend.updateBatch(id, b);
+    return clone(b);
   };
 
   const close = id => {
     const b = load().list.find(x => x.id === id); if (!b) return null;
     b.status = 'closed'; b.closedAt = new Date().toISOString(); save();
+    if (isRemote()) Backend.updateBatch(id, b);
     return clone(b);
   };
 
   // sample history for the admin demo (only if there is none yet)
-  const seedIfEmpty = list => { if (!load().list.length) { memory = { list: clone(list) }; save(); } };
+  const seedIfEmpty = list => { if (isRemote()) return; if (!load().list.length) { memory = { list: clone(list) }; save(); } };
 
   // which batch a new order belongs to
   const assign = () => {
@@ -201,9 +229,13 @@ const Batch = (() => {
     return { ...base, closed: !taking(b), hasOpen: !!b };
   };
 
-  const onChange = fn => window.addEventListener('storage', e => { if (e.key === KEY) { memory = null; fn(); } });
+  const onChange = fn => {
+    window.addEventListener('storage', e => { if (e.key === KEY && !isRemote()) { memory = null; fn(); } });
+    DataEvents.on('batches', fn);
+  };
+  const hydrate = list => { memory = { list: clone(list || []) }; };
 
-  return { HOME, DEFAULT_PICKUPS, places, placesOf, locationOptions, placesText, all, byId, open, label, taking, create, update, close, seedIfEmpty, assign, current, format, parse, onChange };
+  return { hydrate, HOME, DEFAULT_PICKUPS, places, placesOf, locationOptions, placesText, all, byId, open, label, taking, create, update, close, seedIfEmpty, assign, current, format, parse, onChange };
 })();
 
 /* ============================================================
@@ -234,14 +266,19 @@ const ShopOrders = (() => {
    ============================================================ */
 const Catalog = (() => {
   const KEY = 'dg-catalog-v1';
-  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  let memory = null;                                          // remote mode: the products from Supabase
+  const read = () => { if (isRemote()) return memory; try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   return {
-    // the saved list, or the built-in one if the admin hasn't changed anything
-    list: defaults => JSON.parse(JSON.stringify(read() || defaults || [])),
+    // the saved list, or the built-in one if the admin hasn't changed anything (remote: the database's list)
+    list: defaults => JSON.parse(JSON.stringify(read() || (isRemote() ? [] : defaults) || [])),
     // returns false when the browser has no room left (photos are large)
-    saveAll: list => { try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; } },
+    saveAll: list => { if (isRemote()) { memory = JSON.parse(JSON.stringify(list)); return true; } try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; } },
     isCustom: () => !!read(),
-    onChange: fn => window.addEventListener('storage', e => { if (e.key === KEY) fn(); })
+    hydrate: list => { memory = JSON.parse(JSON.stringify(list || [])); },
+    onChange: fn => {
+      window.addEventListener('storage', e => { if (e.key === KEY && !isRemote()) fn(); });
+      DataEvents.on('catalog', fn);
+    }
   };
 })();
 
@@ -258,8 +295,9 @@ const Catalog = (() => {
 const SiteReviews = (() => {
   const KEY = 'dg-reviews-v1';
   const SHOW_LIMIT = 10;
-  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
-  const write = list => { try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; } };
+  let memory = null;                                          // remote mode: the reviews from Supabase, newest first
+  const read = () => { if (isRemote()) return memory || []; try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  const write = list => { if (isRemote()) { memory = list; return true; } try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) { return false; } };
   // everything pushed so far, newest first (the samples count as already pushed)
   const all = defaults => JSON.parse(JSON.stringify(read() || defaults || []));
   return {
@@ -268,13 +306,19 @@ const SiteReviews = (() => {
     shown: defaults => all(defaults).slice(0, SHOW_LIMIT),
     push: (review, defaults) => {
       const list = all(defaults);
-      const r = { id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: new Date().toISOString(), ...review };
+      const r = { id: isRemote() ? newId() : 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: new Date().toISOString(), ...review };
       list.unshift(r);
-      return write(list) ? r : null;
+      if (!write(list)) return null;
+      if (isRemote()) Backend.insertReview(r);
+      return r;
     },
-    remove: (id, defaults) => write(all(defaults).filter(r => r.id !== id)),
+    remove: (id, defaults) => { const ok = write(all(defaults).filter(r => r.id !== id)); if (ok && isRemote()) Backend.deleteReview(id); return ok; },
+    hydrate: list => { memory = JSON.parse(JSON.stringify(list || [])); },
     isPushed: (orderId, defaults) => all(defaults).some(r => r.orderId && r.orderId === orderId),
-    onChange: fn => window.addEventListener('storage', e => { if (e.key === KEY) fn(); })
+    onChange: fn => {
+      window.addEventListener('storage', e => { if (e.key === KEY && !isRemote()) fn(); });
+      DataEvents.on('reviews', fn);
+    }
   };
 })();
 
@@ -291,16 +335,21 @@ const SiteReviews = (() => {
    ============================================================ */
 const Promo = (() => {
   const KEY = 'dg-promo-v1';
-  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  let memory = null;                                          // remote mode: the flyer from Supabase
+  const read = () => { if (isRemote()) return memory; try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   return {
     get: () => read(),
     // false when the browser has no room left (flyer photos are large)
-    save: promo => { try { localStorage.setItem(KEY, JSON.stringify(promo)); return true; } catch (e) { return false; } },
-    remove: () => { try { localStorage.removeItem(KEY); } catch (e) {} },
+    save: promo => { if (isRemote()) { memory = promo; return true; } try { localStorage.setItem(KEY, JSON.stringify(promo)); return true; } catch (e) { return false; } },
+    remove: () => { if (isRemote()) { memory = null; return; } try { localStorage.removeItem(KEY); } catch (e) {} },
+    hydrate: p => { memory = p || null; },
     ended: p => !!(p && p.until && p.until < today()),
     // the flyer customers should see right now, or null
     active: () => { const p = read(); return p && p.image && p.show !== false && !(p.until && p.until < today()) ? p : null; },
-    onChange: fn => window.addEventListener('storage', e => { if (e.key === KEY) fn(); })
+    onChange: fn => {
+      window.addEventListener('storage', e => { if (e.key === KEY && !isRemote()) fn(); });
+      DataEvents.on('promo', fn);
+    }
   };
 })();

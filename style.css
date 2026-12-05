@@ -4271,3 +4271,35 @@ h1, h2, h3 {
 @media (prefers-reduced-motion: reduce) {
   .promo-pop, .promo-card { transition: none; }
 }
+
+/* ---------- ORDER: spam trap + proof of transfer ---------- */
+.hp-field { position: absolute !important; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.pay-proof { display: grid; gap: 2px; margin: 18px 0 4px; padding-top: 16px; border-top: 1px dashed var(--border); text-align: left; }
+.pay-proof .field { margin-bottom: 12px; }
+.field-label-text { display: block; font-size: 12px; font-weight: 700; margin-bottom: 7px; color: var(--text); }
+.field-label-text small { color: var(--text-muted); font-weight: 400; }
+.receipt-pick {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  margin: 0 !important;
+  padding: 12px 14px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--text-muted) !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition);
+}
+.receipt-pick:hover, #receiptFile:focus-visible + .receipt-pick { border-color: var(--primary); color: var(--text) !important; }
+.receipt-pick i { font-size: 17px; color: var(--primary-dark); }
+[data-theme="dark"] .receipt-pick i { color: var(--primary); }
+.receipt-pick.has-file { border-style: solid; color: var(--text) !important; }
+.receipt-pick.has-file i { color: var(--st-good, #0ca30c); }
+.receipt-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.receipt-clear { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--text-muted); font-size: 12px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.receipt-clear[hidden] { display: none; }
+#payerField.has-error input { border-color: var(--warning); }

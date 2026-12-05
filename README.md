@@ -9,7 +9,7 @@ A static website (HTML, CSS, JavaScript; no build step) plus a front-end admin d
 | `index.html` | Home page: hero, brand collage, why us, delivery tracker animation, reviews |
 | `products.html` | Product catalogue; clicking a product opens its details and photo slider |
 | `order.html` | Order page: order builder (ripe/unripe lines), customer form, bank-transfer payment step |
-| `admin.html` | Admin dashboard: sign in, overview charts, orders, products (**sample data for now**) |
+| `admin.html` | Admin dashboard: sign in, overview charts, orders, products, reviews, flyer (**live data from Supabase**) |
 
 | File | What it does |
 |---|---|
@@ -18,6 +18,10 @@ A static website (HTML, CSS, JavaScript; no build step) plus a front-end admin d
 | `admin.css`, `admin.js` | Admin dashboard styles and screens |
 | `admin-data.js` | The admin **data layer**: the only place the dashboard reads or saves data |
 | `stock.js` | Shared by shop and admin: product availability, **delivery batches** (open / close, the date and delivery locations customers see), the **promo flyer** pop-up, pushed reviews, the product list, and a demo inbox that passes shop orders to the admin |
+| `supabase-config.js` | Your Supabase project address and **public** key (empty = demo mode) |
+| `backend.js` | The connection to Supabase: loads data, saves admin changes, places orders, admin login |
+| `vendor/supabase/` | The official Supabase library (fixed version, kept in the project) |
+| `supabase/` | Database setup (`schema.sql`), the order-email script and the setup guide (`SETUP.md`) |
 | `asset/products/` | One folder of photos per product; see `asset/products/README.md` |
 | `asset/icons/`, `asset/og-image.jpg` | Browser icon and the link-preview card shown on WhatsApp etc. |
 
@@ -33,7 +37,6 @@ instead of using an old saved copy, so nobody sees a half-updated page.
 
 ## Before going live
 
-- **Web3Forms key:** replace `YOUR_WEB3FORMS_ACCESS_KEY` in `order.html`.
 - **Bank account:** replace the placeholder `PAYMENT_ACCOUNT` details in `script.js`.
 - **Product weights:** the weights in `script.js` are placeholders.
 - **WhatsApp number:** orders from "Send my order on WhatsApp" go to `BUSINESS_WHATSAPP` in `script.js`
@@ -47,37 +50,39 @@ instead of using an old saved copy, so nobody sees a half-updated page.
   sample (prices included) for trying the feature; don't publish it as a real offer.
 - **Sample reviews:** the home page starts with 5 sample reviews. Remove them in **Admin → Reviews** (bin icon)
   once you have pushed real ones.
-- **Admin:** `admin.html` uses a demo sign-in (`admin@divinegrace.ng` / `demo1234`) and sample orders saved
-  in the browser only. Do not rely on it until it is connected to a backend (below).
+- **Test orders:** delete the orders named “TEST ORDER Please Ignore” in **Admin → Orders** (cancel them).
 
-## Admin dashboard → backend
+## Supabase (database, admin login, order emails)
 
-The admin screens only talk to `AdminData` in `admin-data.js`. Each function there has a
-`// BACKEND:` comment saying what it should become. To go live, replace each function body
-with a real API call that returns the same data shape; the screens don't change.
+The site is connected to Supabase (project address and public key in `supabase-config.js`).
+Setting it up from scratch is described step by step in `supabase/SETUP.md`.
 
-Suggested backend: **Supabase** (hosted Postgres database + admin sign-in + photo storage),
-usable straight from this static site.
+- **Shop:** products, stock, delivery batches, reviews and the promo flyer load from Supabase. A copy is kept in
+  the browser so pages appear instantly on the next visit, then refresh.
+- **Orders:** placed through the database function `place_order()`, which checks everything on the server:
+  real products and prices (the total is calculated there), stock limits, the batch's delivery locations,
+  phone format and spam limits. Customers give the name on the account they paid from and can add a
+  receipt screenshot (stored privately).
+- **Order emails:** a database webhook runs the `notify-new-order` script (`supabase/functions/`), which emails
+  the admin through Resend.
+- **Admin:** real sign-in (Supabase Auth). Only accounts listed in the `admins` table can use the dashboard.
+  The dashboard checks for new orders every minute.
+- **Security:** row-level security on every table. Customers can read products, stock, batches, reviews and
+  the flyer, and can only add orders through `place_order()`. Orders, phone numbers and receipts are
+  visible to admins only. The public key in `supabase-config.js` is meant to be public; never put the
+  secret / service_role key in the website.
 
 | Table | Holds |
 |---|---|
-| `products` | name, category, price, weight, description, available |
-| `product_images` | product photos, in order (Supabase Storage) |
-| `orders` | customer, phone, order type, delivery location, address, review, total, payment reference, status |
-| `promo` | the promo flyer: image (in storage), button link, show until, description, on/off |
-| `reviews` | reviews pushed to the home page: name, label, text, date, order (if it came from one). The site shows the newest 10 |
-| `order_items` | product, ripe/unripe, quantity, price at time of order |
-| `order_status_history` | each status change with its time (feeds the delivery charts) |
-| `stock` | per product: status (full / limited / out), ripe-unripe availability, packs left per type |
-| `batches` | numbered delivery batches: expected date, order-closing date, note, show on/off, open/closed, pickup points (list) and home delivery on/off |
-
-Each order stores its `batch_id`, or `awaiting_batch = true` when it was placed after a batch closed
-(shown in the admin with a **New batch** tag). Sending that customer the date on WhatsApp moves the
-order into the open batch and removes the tag. Opening a batch resets every product to Fully available.
-
-`stock.js` works the same way: today it saves in the browser (so admin changes only reach the shop
-in that same browser); with the backend, its load/save become calls to the `stock` table and every
-customer sees the same availability.
+| `products` | name, category, price, weight, description, photos (first = main) |
+| `stock` | per product: full / limited / out, ripe-unripe availability, packs left per type |
+| `batches` | numbered delivery batches: date, order-closing date, note, pop-up on/off, pickup points, home delivery |
+| `orders` + `order_items` | customer, phone, order type, location, address, review, total, status, batch, paid-from name, receipt, timeline |
+| `reviews` | reviews pushed to the home page (the newest 10 are shown) |
+| `promo` | the promo flyer |
+| `admins` | which logins can use the dashboard |
 
 Order status: `pending` (payment to confirm) → `confirmed` → `out` (out for delivery) → `delivered`, or `cancelled`.
-Admin access should be enforced on the backend (Supabase Auth + row-level security), never in the browser.
+
+**Demo mode:** set `url` to `''` in `supabase-config.js` and the site runs on sample data saved in the
+browser only (demo login `admin@divinegrace.ng` / `demo1234`). The preview links use this.

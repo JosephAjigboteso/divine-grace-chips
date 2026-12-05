@@ -428,15 +428,6 @@ function setupOrderPage() {
   }
 
   /* hidden fields sent with the form */
-  const fillHiddenFields = () => {
-    $('orderField').value = cart.map(line => {
-      const p = find(line.id);
-      return `${line.qty} × ${p.name}${hasType(p) ? ` (${line.type})` : ''} = ${money.format(lineTotal(line))}`;
-    }).join('\n');
-    $('itemsField').value = String(cart.reduce((n, l) => n + l.qty, 0));
-    $('totalField').value = money.format(orderTotal());
-  };
-
   /* ---- form fields ---- */
   const phone = $('phone');
   const phoneField = $('phoneField');
@@ -650,33 +641,83 @@ function setupOrderPage() {
     openPayment();
   });
 
+  /* ---- proof of transfer: name on the paying account (required) + receipt screenshot (optional) ---- */
+  const payerName = $('payerName'), payerField = $('payerField'), payerHint = $('payerHint');
+  const PAYER_HINT = payerHint.textContent;
+  const receiptFile = $('receiptFile');
+  let receipt = null;                                   // the screenshot, shrunk to a small picture
+  const setPayerError = msg => { payerField.classList.toggle('has-error', !!msg); payerHint.textContent = msg || PAYER_HINT; };
+  payerName.addEventListener('input', () => setPayerError(''));
+  const clearReceipt = () => {
+    receipt = null;
+    $('receiptName').textContent = 'Add a screenshot of your transfer';
+    $('receiptPick').classList.remove('has-file'); $('receiptClear').hidden = true;
+  };
+  receiptFile.addEventListener('change', async () => {
+    const f = receiptFile.files[0]; receiptFile.value = '';
+    if (!f || !/^image\//.test(f.type)) return;
+    $('receiptName').textContent = 'Preparing…';
+    try {
+      receipt = await shrinkImage(f);
+      $('receiptName').textContent = f.name;
+      $('receiptPick').classList.add('has-file'); $('receiptClear').hidden = false;
+    } catch (err) { clearReceipt(); $('receiptName').textContent = 'That picture could not be opened. Try another.'; }
+  });
+  $('receiptClear').addEventListener('click', clearReceipt);
+
+  // messages from the database that the customer can act on are shown as they are
+  const customerMessage = msg => (/sold out|only available|Only \d+|no longer available|delivery locations|valid mobile|home address|Too many orders|ripe or unripe|quantities|order is empty/i.test(msg || '')
+    ? msg.replace(/\.?$/, '.')
+    : 'We could not send your order. Please check your connection and tap the button again.');
+
   /* Step 2 — "I have made payment": this is what actually sends the order */
   pay.confirm.addEventListener('click', async () => {
     pay.message.className = 'form-message'; pay.message.textContent = '';
-
-    const key = form.querySelector('[name="access_key"]').value.trim();
-    if (!key || key === 'YOUR_WEB3FORMS_ACCESS_KEY') {
-      pay.message.className = 'form-message error';
-      pay.message.textContent = 'Orders can’t be sent yet: add your Web3Forms access key in order.html.';
-      return;
-    }
-
-    fillHiddenFields();
-    $('paymentMethodField').value = `Bank transfer to ${PAYMENT_ACCOUNT.bank} ${PAYMENT_ACCOUNT.accountNumber} (customer says paid — please confirm)`;
-    $('paymentRefField').value = reference;
+    const payer = payerName.value.trim();
+    if (payer.length < 2) { setPayerError('Enter the name on the account you paid from.'); payerName.focus(); return; }
 
     const idle = pay.confirm.innerHTML;
     pay.confirm.disabled = true;
     pay.confirm.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Sending your order…';
 
+    const orderType = (form.querySelector('[name="order_type"]:checked') || {}).value || '';
+    const payload = {
+      ref: reference, name: $('name').value.trim(), phone: phone.value, email: ($('email').value || '').trim(),
+      orderType, location: locationSelect.value, address: address.value.trim(), review: ($('review').value || '').trim(),
+      payerName: payer, website: $('website').value,                     // website = spam trap, empty for people
+      items: cart.map(line => ({ id: line.id, qty: line.qty, type: line.type }))
+    };
+
     try {
-      const response = await fetch('https://api.web3forms.com/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(Object.fromEntries(new FormData(form).entries()))
-      });
-      const result = await response.json();
-      if (!(response.ok && result.success)) throw new Error(result.message || 'Unable to submit order.');
+      let delivery = $('deliveryField').value;
+      if (isRemote()) {
+        // the receipt goes first; if it fails the order still goes through without it
+        if (receipt) { try { payload.receiptPath = await Backend.uploadReceipt(receipt, reference); } catch (e) { console.warn(e); } }
+        let result;
+        try { result = await Backend.placeOrder(payload); }
+        catch (err) {
+          if (!/REF_TAKEN/.test(err.message)) throw err;
+          reference = newReference(); payload.ref = reference; $('payRef').textContent = reference;   // very rare: pick another
+          result = await Backend.placeOrder(payload);
+        }
+        delivery = result.awaiting ? 'Next batch: delivery date to be confirmed'
+          : Batch.format(result.deliveryDate) + (result.deliveryNote ? `, ${result.deliveryNote}` : '');
+        Backend.refresh().catch(() => {});                // limited stock may have gone down
+      } else {
+        // demo: hand the order to the admin in this browser
+        const slot = hasBatch() ? Batch.assign() : { batchId: null, awaiting: false };
+        const now = new Date().toISOString();
+        ShopOrders.add({
+          id: 'w' + Date.now().toString(36), ref: reference, createdAt: now,
+          customer: { name: payload.name, phone: payload.phone, email: payload.email },
+          orderType, location: payload.location, address: payload.address, review: payload.review,
+          items: cart.map(line => { const p = find(line.id); return { productId: p.id, name: p.name, type: line.type, qty: line.qty, price: p.price }; }),
+          total: orderTotal(), status: 'pending', paymentRef: reference, payerName: payer,
+          batchId: slot.batchId, awaitingBatch: !!slot.awaiting,
+          history: [{ status: 'pending', at: now }]
+        });
+        if (hasStock()) Stock.take(cart, products);       // packs leave limited stock
+      }
 
       // WhatsApp message with the order, for the "Send my order on WhatsApp" button
       const waText = [
@@ -689,44 +730,28 @@ function setupOrderPage() {
         }),
         `*Total:* ${money.format(orderTotal())}`,
         '',
-        `*Name:* ${$('name').value.trim()}`,
-        `*Phone:* ${phone.value}`,
-        `*Order type:* ${(form.querySelector('[name="order_type"]:checked') || {}).value || ''}`,
-        ...($('deliveryField').value ? [`*Expected delivery:* ${$('deliveryField').value}`] : []),
-        `*${locationSelect.value === 'Home Delivery' ? 'Delivery' : 'Pickup'}:* ${locationSelect.value}${locationSelect.value === 'Home Delivery' ? ` — ${address.value.trim()}` : ''}`,
+        `*Name:* ${payload.name}`,
+        `*Phone:* ${payload.phone}`,
+        `*Order type:* ${orderType}`,
+        ...(delivery ? [`*Expected delivery:* ${delivery}`] : []),
+        `*${payload.location === 'Home Delivery' ? 'Delivery' : 'Pickup'}:* ${payload.location}${payload.location === 'Home Delivery' ? ` — ${payload.address}` : ''}`,
         '',
-        `I have paid by bank transfer to ${PAYMENT_ACCOUNT.bank} (${PAYMENT_ACCOUNT.accountNumber}) using the reference above.`
+        `I have paid by bank transfer to ${PAYMENT_ACCOUNT.bank} (${PAYMENT_ACCOUNT.accountNumber}) from the account of ${payer}, using the reference above.`
       ].join('\n');
       $('payWhatsApp').href = `https://wa.me/${BUSINESS_WHATSAPP}?text=${encodeURIComponent(waText)}`;
 
       // success: show the confirmation, then clear the order and form
-      const where = locationSelect.value === 'Home Delivery' ? 'your home address' : locationSelect.value;
-      const batchNow = $('deliveryField').value;
-      $('batchDone').hidden = !batchNow;
-      $('batchDone').innerHTML = batchNow ? `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Expected delivery: <strong></strong>` : '';
-      if (batchNow) $('batchDone').querySelector('strong').textContent = batchNow;
-      $('payDoneText').textContent = `Thank you, ${$('name').value.trim().split(/\s+/)[0]}! We will confirm your payment and call you on ${phone.value} to arrange delivery to ${where}.`;
+      const where = payload.location === 'Home Delivery' ? 'your home address' : payload.location;
+      $('batchDone').hidden = !delivery;
+      $('batchDone').innerHTML = delivery ? `<i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Expected delivery: <strong></strong>` : '';
+      if (delivery) $('batchDone').querySelector('strong').textContent = delivery;
+      $('payDoneText').textContent = `Thank you, ${payload.name.split(/\s+/)[0]}! We will confirm your payment and call you on ${payload.phone} to arrange delivery to ${where}.`;
       $('payDoneRef').textContent = reference;
       pay.step.hidden = true; pay.done.hidden = false;
       pay.finish.focus({ preventScroll: true });
 
-      // demo: hand the order to the admin in this browser (BACKEND: insert into orders)
-      if (typeof ShopOrders !== 'undefined') {
-        const slot = hasBatch() ? Batch.assign() : { batchId: null, awaiting: false };
-        const now = new Date().toISOString();
-        ShopOrders.add({
-          id: 'w' + Date.now().toString(36), ref: reference, createdAt: now,
-          customer: { name: $('name').value.trim(), phone: phone.value, email: ($('email').value || '').trim() },
-          orderType: (form.querySelector('[name="order_type"]:checked') || {}).value || '',
-          location: locationSelect.value, address: address.value.trim(), review: ($('review').value || '').trim(),
-          items: cart.map(line => { const p = find(line.id); return { productId: p.id, name: p.name, type: line.type, qty: line.qty, price: p.price }; }),
-          total: orderTotal(), status: 'pending', paymentRef: reference,
-          batchId: slot.batchId, awaitingBatch: !!slot.awaiting,
-          history: [{ status: 'pending', at: now }]
-        });
-      }
-      if (hasStock()) Stock.take(cart, products);   // packs leave limited stock
       form.reset();
+      payerName.value = ''; clearReceipt();
       syncLocation();
       cart = [];
       drawOptions();
@@ -736,8 +761,9 @@ function setupOrderPage() {
       message.className = 'form-message success';
       message.textContent = 'Order received — thank you! We will contact you shortly.';
     } catch (err) {
+      console.error(err);
       pay.message.className = 'form-message error';
-      pay.message.textContent = 'We could not send your order. Please check your connection and tap the button again.';
+      pay.message.textContent = customerMessage(err.message);
     } finally {
       pay.confirm.disabled = false;
       pay.confirm.innerHTML = idle;
@@ -1045,13 +1071,14 @@ DEFAULT_REVIEWS.forEach((r, i) => { r.id = 'sample-' + (i + 1); r.sample = true;
 
 // the reviews the home page shows: the newest 10 the admin pushed
 const reviewDate = r => r.date || (r.at ? new Date(r.at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : '');
-const reviews = typeof SiteReviews !== 'undefined' ? SiteReviews.shown(DEFAULT_REVIEWS) : DEFAULT_REVIEWS;
+const currentReviews = () => (typeof SiteReviews !== 'undefined' ? SiteReviews.shown(DEFAULT_REVIEWS) : DEFAULT_REVIEWS);
 
 /* ---------- REVIEWS CAROUSEL ----------
    Featured quote that cross-fades; story-style progress bars advance
    every 6 s. Pauses on hover / focus / touch, off screen and in hidden tabs. */
 function setupReviewsCarousel() {
   const root = document.querySelector('[data-reviews-carousel]');
+  const reviews = currentReviews();
   const stage = document.querySelector('[data-reviews-track]');
   const bars = document.querySelector('[data-reviews-dots]');
   if (!root || !stage || !bars) return;
@@ -1322,20 +1349,26 @@ function setupProductImageViewer() {
 /* ---------- INITIALIZATION ---------- */
 document.addEventListener('DOMContentLoaded', () => {
   setupThemeToggle();
-  renderProducts();
-  setupOrderPage();
+  // the parts that show products, batches and reviews start once the data is here
+  const dataReady = typeof Backend !== 'undefined' && Backend.enabled ? Backend.ready : Promise.resolve();
+  dataReady.then(() => {
+    if (typeof Catalog !== 'undefined' && isRemote()) products = buildProducts(Catalog.list());
+    renderProducts();
+    setupOrderPage();
+    setupReviewsCarousel();
+    setupFooter();
+    setupProductImageViewer();                            // needs the product cards on the page
+  });
   setupCollage();
-  setupReviewsCarousel()
   setupBottomNav();
   setupDelivery();
   setupBadgeRotation();
   setupCounters();
-  setupProductImageViewer();
   setupNavActiveOnClick();
   document.querySelectorAll('#year').forEach(el => el.textContent = new Date().getFullYear());
-  setupFooter();
   setupLateImages();
-  setupPromo();
+  // the flyer always uses the latest settings, so a removed flyer never flashes up
+  (typeof Backend !== 'undefined' && Backend.enabled ? Backend.fresh : Promise.resolve()).then(setupPromo);
 });
 
 /* ---------- FOOTER ----------
@@ -1424,4 +1457,23 @@ function setupPromo() {
     requestAnimationFrame(() => { pop.classList.add('is-open'); pop.querySelector('.promo-close').focus({ preventScroll: true }); });
   };
   if (img.complete && img.naturalWidth) show(); else { img.onload = show; img.onerror = () => {}; }
+}
+
+/* ---------- SHRINK A PICTURE ----------
+   Receipts and photos are resized (max 1400 px) and saved as WebP
+   (JPEG where the browser can't make WebP) before they are uploaded. */
+function shrinkImage(file, maxSide = 1400) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('not a picture')); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => (b && b.type === 'image/webp' ? resolve(b) : c.toBlob(j => (j ? resolve(j) : reject(new Error('could not save'))), 'image/jpeg', 0.82)), 'image/webp', 0.8);
+    };
+    img.src = url;
+  });
 }

@@ -34,7 +34,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..800,0..100;1,9..144,400..800,0..100&family=Plus+Jakarta+Sans:ital,wght@0,400..800;1,400..800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-  <link rel="stylesheet" href="style.css?v=20261203">
+  <link rel="stylesheet" href="style.css?v=20261205">
 </head>
 <body class="order-page has-bottom-nav">
   <!-- ===== HEADER ===== -->
@@ -116,15 +116,8 @@
         </div>
 
         <form id="orderForm" novalidate>
-          <input type="hidden" name="access_key" value="YOUR_WEB3FORMS_ACCESS_KEY">
-          <input type="hidden" name="subject" value="New Divine Grace Chips Order">
-          <input type="hidden" name="from_name" value="Divine Grace Chips Website">
-          <input type="checkbox" name="botcheck" style="display:none">
-
-          <!-- filled in from the order at the top when the form is sent -->
-          <input type="hidden" name="order" id="orderField">
-          <input type="hidden" name="items" id="itemsField">
-          <input type="hidden" name="total" id="totalField">
+          <!-- spam trap: hidden from people, bots fill it in and their order is refused -->
+          <div class="hp-field" aria-hidden="true"><label for="website">Website</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
 
           <div class="field">
             <label for="name">Full Name <span>*</span></label>
@@ -181,8 +174,6 @@
           </div>
 
           <!-- payment details sent with the order -->
-          <input type="hidden" name="payment_method" id="paymentMethodField">
-          <input type="hidden" name="payment_reference" id="paymentRefField">
           <input type="hidden" name="expected_delivery" id="deliveryField">
 
           <button class="btn btn-primary submit-btn" type="submit" id="submitBtn">
@@ -288,6 +279,24 @@
         </dl>
         <p class="pay-tip"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Use the reference as your transfer description (narration) so we can match your payment quickly.</p>
 
+        <!-- proof of transfer: helps us match your payment quickly -->
+        <div class="pay-proof">
+          <div class="field" id="payerField">
+            <label for="payerName">Name on the account you paid from <span>*</span></label>
+            <input id="payerName" type="text" maxlength="80" autocomplete="name" placeholder="As shown on your bank app">
+            <small class="field-hint" id="payerHint">So we can find your transfer in our bank app.</small>
+          </div>
+          <div class="field">
+            <span class="field-label-text">Transfer receipt <small>(optional)</small></span>
+            <input id="receiptFile" class="visually-hidden" type="file" accept="image/*">
+            <label class="receipt-pick" for="receiptFile" id="receiptPick">
+              <i class="fa-regular fa-image" aria-hidden="true"></i>
+              <span id="receiptName">Add a screenshot of your transfer</span>
+            </label>
+            <button type="button" class="receipt-clear" id="receiptClear" hidden>Remove</button>
+          </div>
+        </div>
+
         <button class="btn btn-primary pay-confirm" type="button" id="payConfirm">
           <i class="fa-solid fa-circle-check" aria-hidden="true"></i> I have made payment
         </button>
@@ -331,7 +340,10 @@
     </button>
   </nav>
 
-  <script src="stock.js?v=20261203"></script>
-  <script src="script.js?v=20261203"></script>
+  <script src="vendor/supabase/supabase.js?v=2.49.4"></script>
+  <script src="supabase-config.js?v=20261205"></script>
+  <script src="stock.js?v=20261205"></script>
+  <script src="backend.js?v=20261205"></script>
+  <script src="script.js?v=20261205"></script>
 </body>
 </html>

@@ -129,7 +129,36 @@
     $('loginSubmit').focus();
   });
 
-  $('signOut').addEventListener('click', async () => { await AdminData.signOut(); showLogin(); });
+  $('signOut').addEventListener('click', async () => { await AdminData.signOut(); orders = []; showLogin(); });
+
+  /* ======================= connected to Supabase ======================= */
+  if (AdminData.live) {
+    document.querySelector('.demo-note').hidden = true;
+    const pill = document.querySelector('.demo-pill');
+    pill.classList.add('is-live'); pill.title = 'Connected to your Supabase database';
+    pill.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Live';
+    // a change that didn't save: say so, then reload the real data
+    Backend.onError(err => {
+      console.error(err);
+      toast(`${String(err.message).split(':')[0]} didn't work. Check your connection.`, 'bad');
+      if (!$('appView').hidden) setTimeout(() => loadAll(), 1500);
+    });
+    // new orders from customers: check every minute, and when you come back to the tab
+    const checkOrders = async () => {
+      if ($('appView').hidden || document.hidden) return;
+      let fresh; try { fresh = await AdminData.getOrders(); } catch (e) { return; }
+      const known = new Set(orders.map(o => o.id));
+      const added = fresh.filter(o => !known.has(o.id)).length;
+      const changed = added || fresh.some(f => { const o = orders.find(x => x.id === f.id); return o && (o.status !== f.status || o.awaitingBatch !== f.awaitingBatch); });
+      if (!changed) return;
+      orders = fresh;
+      updateBadge(); renderOrders(); renderBatchCard(); renderReviews();
+      if (!document.querySelector('[data-view="overview"].admin-view').hidden) renderOverview();
+      if (added) toast(added === 1 ? 'New order received' : `${added} new orders received`);
+    };
+    setInterval(checkOrders, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkOrders(); });
+  }
 
   /* ======================= navigation ======================= */
   const VIEWS = {
@@ -152,7 +181,8 @@
   document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) go(g.dataset.goto); });
 
   async function loadAll() {
-    [orders, productsData] = await Promise.all([AdminData.getOrders(), AdminData.getProducts()]);
+    try { [orders, productsData] = await Promise.all([AdminData.getOrders(), AdminData.getProducts()]); }
+    catch (err) { toast('Could not load your data. Check your connection and refresh the page.', 'bad'); return; }
     updateBadge();
     renderOrders();
     renderProducts();
@@ -518,6 +548,14 @@
   }
 
   // tapping "Send date on WhatsApp": WhatsApp opens (link), and the order is updated here
+  // the receipt is private: open it with a link that works for an hour
+  $('drawerBody').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-receipt]'); if (!btn) return;
+    const win = window.open('', '_blank');                  // opened straight away so phones don't block it
+    try { const url = await AdminData.receiptUrl(btn.dataset.receipt); if (win) win.location = url; else window.location = url; }
+    catch (err) { if (win) win.close(); toast('Could not open the receipt. Please try again.', 'bad'); }
+  });
+
   $('drawerBody').addEventListener('click', async e => {
     const a = e.target.closest('[data-send-date]'); if (!a || !openId) return;
     const wasAwaiting = awaiting(orders.find(o => o.id === openId));
@@ -565,6 +603,8 @@
       <section class="d-section">
         <h3>Payment</h3>
         <p>Bank transfer · reference <strong class="mono">${esc(o.paymentRef)}</strong></p>
+        ${o.payerName ? `<p>Paid from: <strong>${esc(o.payerName)}</strong></p>` : ''}
+        ${o.receiptPath ? `<button type="button" class="link-btn d-receipt" data-receipt="${esc(o.receiptPath)}"><i class="fa-regular fa-image" aria-hidden="true"></i> View transfer receipt</button>` : ''}
         ${o.status === 'pending' ? '<p class="d-warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Check your bank for a transfer with this reference and amount before confirming.</p>' : ''}
       </section>
 
@@ -894,7 +934,9 @@
       if (types.every(t => !(st.qty[t] > 0))) { toast('Enter how many packs are left, or choose Unavailable.', 'bad'); return; }
     }
     btn.disabled = true;
-    const saved = await AdminData.saveProduct({ id: p.id, price, weight: row.querySelector('[data-key="weight"]').value.trim() });
+    let saved;
+    try { saved = await AdminData.saveProduct({ id: p.id, price, weight: row.querySelector('[data-key="weight"]').value.trim() }); }
+    catch (err) { btn.disabled = false; return; }           // the error message is already shown
     Object.assign(p, saved);
     Stock.set(p.id, st);                                   // BACKEND: save to the stock table
     btn.disabled = false;
@@ -1236,7 +1278,7 @@
     markPromo();
   });
 
-  $('promoForm').addEventListener('submit', e => {
+  $('promoForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (!promoImage) return;
     const until = $('promoUntil').value;
@@ -1247,7 +1289,13 @@
       id: old && old.image === promoImage ? old.id : 'p' + Date.now().toString(36),   // a new flyer shows again to everyone
       image: promoImage, link: $('promoLink').value, until, alt: $('promoAlt').value.trim(), show: $('promoShow').checked
     };
-    if (!Promo.save(promo)) { toast('This browser has no room for the flyer in demo mode. Try a smaller picture.', 'bad'); return; }
+    const btn = $('promoSave'); btn.disabled = true;
+    try { await AdminData.savePromo(promo); }
+    catch (err) {
+      toast(err.message === 'NO_ROOM' ? 'This browser has no room for the flyer in demo mode. Try a smaller picture.' : 'Could not save the flyer. Check your connection and try again.', 'bad');
+      return;
+    } finally { btn.disabled = false; }
+    promoImage = Promo.get().image;                           // the uploaded picture's address
     promoDirty = false; drawPromo();
     toast(promo.show ? 'Flyer saved. Customers see it when they open the shop.' : 'Flyer saved, hidden from customers.');
   });
@@ -1255,7 +1303,8 @@
   $('promoRemove').addEventListener('click', async () => {
     if (!Promo.get()) { loadPromoForm(); return; }               // nothing saved yet: just clear
     if (!(await askConfirm({ title: 'Remove the flyer?', text: 'Customers will stop seeing it straight away.', yes: 'Remove flyer', danger: true }))) return;
-    Promo.remove(); loadPromoForm(); toast('Flyer removed');
+    try { await AdminData.removePromo(); } catch (err) { toast('Could not remove the flyer. Check your connection.', 'bad'); return; }
+    loadPromoForm(); toast('Flyer removed');
   });
 
   Promo.onChange(() => { if (!promoDirty) loadPromoForm(); });
@@ -1269,6 +1318,8 @@
   });
 
   /* ======================= start ======================= */
-  const session = AdminData.getSession();
-  if (session) showApp(session); else showLogin();
+  (async () => {
+    const session = await AdminData.getSession();
+    if (session) showApp(session); else showLogin();
+  })();
 })();

@@ -246,8 +246,66 @@ const AdminData = (() => {
       return true;
     },
 
+    // promo flyer (demo: kept in this browser)
+    async savePromo(promo) { if (!Promo.save(promo)) throw new Error('NO_ROOM'); return promo; },
+    async removePromo() { Promo.remove(); },
+    // transfer receipts only exist once Supabase is connected
+    async receiptUrl() { return ''; },
+
     async resetDemoData() {
       memory = seed(); save();
     }
   };
 })();
+
+/* ============================================================
+   CONNECTED MODE — the same functions, backed by Supabase
+   (backend.js). The screens in admin.js don't change.
+   ============================================================ */
+if (typeof Backend !== 'undefined' && Backend.enabled) {
+  const withImage = p => ({ ...p, image: (p.photos || [])[0] || '' });
+  const now = () => new Date().toISOString();
+  Object.assign(AdminData, {
+    live: true,
+    signIn: (email, password) => Backend.signIn(email, password),
+    getSession: () => Backend.getSession(),
+    signOut: () => Backend.signOut(),
+
+    getOrders: () => Backend.getOrders(),
+    updateOrderStatus: (orderId, status) => Backend.updateOrder(orderId, o => {
+      o.status = status;
+      o.history.push({ status, at: now() });
+    }),
+    sendDate: (orderId, batchId) => Backend.updateOrder(orderId, o => {
+      if (o.awaitingBatch && batchId) { o.batchId = batchId; o.awaitingBatch = false; }
+      o.history.push({ status: 'date_sent', at: now(), batchId: o.batchId });
+    }),
+    receiptUrl: path => Backend.receiptUrl(path),
+
+    async getProducts() {
+      await Backend.refresh();                               // the latest products, stock, batches, reviews and flyer
+      return Catalog.list().map(withImage);
+    },
+    async saveProduct(product) {
+      const { image, images, available, ...fields } = product;
+      const list = Catalog.list();
+      const i = list.findIndex(p => p.id === fields.id);
+      const saved = await Backend.saveProduct(fields, i >= 0 ? list[i] : null);   // uploads new photos first
+      if (i >= 0) list[i] = saved; else list.push(saved);
+      Catalog.saveAll(list);
+      return withImage(saved);
+    },
+    async deleteProduct(id) {
+      await Backend.deleteProduct(id);
+      Catalog.saveAll(Catalog.list().filter(p => p.id !== id));
+      return true;
+    },
+    async savePromo(promo) {
+      const saved = await Backend.savePromo(promo);          // uploads the flyer picture first
+      Promo.save(saved);
+      return saved;
+    },
+    async removePromo() { await Backend.deletePromo(); Promo.remove(); },
+    async resetDemoData() {}
+  });
+}
