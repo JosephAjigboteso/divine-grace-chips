@@ -538,7 +538,11 @@ function setupOrderPage() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeBatch(); });
   $('batchStrip').addEventListener('click', openBatch);
   if (hasBatch()) Batch.onChange(fillBatch);
-  setTimeout(openBatch, 350);   // pops up every time the order page opens
+  // pops up every time the order page opens; with Supabase it waits for the latest batch first
+  // (at most 4 s), so a copy saved on the phone before the batch was opened can't hide it
+  const latest = typeof Backend !== 'undefined' && Backend.enabled
+    ? Promise.race([Backend.fresh, new Promise(r => setTimeout(r, 4000))]) : Promise.resolve();
+  latest.then(() => setTimeout(openBatch, 350));
 
   /* ---- payment (bank transfer) ---- */
   const pay = {
