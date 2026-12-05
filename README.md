@@ -2,6 +2,9 @@
 
 A static website (HTML, CSS, JavaScript; no build step) plus a front-end admin dashboard.
 
+**Live at:** https://divinegracechips.pages.dev (Cloudflare Pages, updates automatically from the `main` branch on GitHub).
+Admin: https://divinegracechips.pages.dev/admin
+
 ## Pages
 
 | File | What it is |
@@ -41,9 +44,9 @@ instead of using an old saved copy, so nobody sees a half-updated page.
 - **Product weights:** the weights in `script.js` are placeholders.
 - **WhatsApp number:** orders from "Send my order on WhatsApp" go to `BUSINESS_WHATSAPP` in `script.js`
   (currently 0815 725 5322 written as `2348157255322`).
-- **Link preview image:** in the `<head>` of `index.html`, `products.html` and `order.html`, change
-  `og:image` from `asset/og-image.jpg` to the full address once the site is live
-  (e.g. `https://your-site.com/asset/og-image.jpg`). WhatsApp only shows the preview with a full address.
+- **If the website address changes** (e.g. your own domain): update `og:url` and `og:image` in the `<head>` of
+  `index.html`, `products.html` and `order.html` (WhatsApp needs the full address for the preview image), and
+  in Supabase the Site URL, Redirect URLs and the `SITE_URL` secret.
 - **Instagram & Facebook:** the footer icons don't link anywhere yet. In the footer of `index.html`,
   `products.html` and `order.html`, replace each `href="#"` with your page address and delete `data-soon`.
 - **Promo flyer:** set it in **Admin → Products → Promo flyer**. `asset/promo/sample-flyer.webp` is a made-up
@@ -70,7 +73,7 @@ Setting it up from scratch is described step by step in `supabase/SETUP.md`.
 - **Passwords:** “Forgot password?” on the login screen emails a reset link that opens the admin page with a
   “Set a new password” window; the key icon at the top of the dashboard changes the password (the current one
   is checked first). In Supabase → **Authentication → URL Configuration**, set **Site URL** and add a
-  **Redirect URL** with your admin page address (e.g. `https://josephajigboteso.github.io/divine-grace-chips/admin.html`).
+  **Redirect URL** `https://divinegracechips.pages.dev/**` (Site URL: `https://divinegracechips.pages.dev/admin`).
   Supabase's built-in email sends only a few reset emails per hour.
 - **Security:** row-level security on every table. Customers can read products, stock, batches, reviews and
   the flyer, and can only add orders through `place_order()`. Orders, phone numbers and receipts are

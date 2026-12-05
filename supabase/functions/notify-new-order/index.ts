@@ -9,7 +9,7 @@
 //   RESEND_API_KEY   from resend.com → API Keys
 //   ADMIN_EMAIL      where the alerts go (the email you signed up to Resend with)
 //   WEBHOOK_SECRET   any long random text; the webhook sends the same text
-//   SITE_URL         e.g. https://josephajigboteso.github.io/divine-grace-chips
+//   SITE_URL         e.g. https://divinegracechips.pages.dev
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase.
 // =====================================================================
 

@@ -60,7 +60,7 @@ same words nearby.
    | `RESEND_API_KEY` | the `re_…` key from step 4 |
    | `ADMIN_EMAIL` | the email you signed up to Resend with |
    | `WEBHOOK_SECRET` | make up a long random password (25+ letters and numbers) |
-   | `SITE_URL` | `https://josephajigboteso.github.io/divine-grace-chips` |
+   | `SITE_URL` | `https://divinegracechips.pages.dev` |
 
 ## 6. Send an email for every new order
 
