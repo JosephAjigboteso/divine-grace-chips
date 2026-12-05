@@ -18,6 +18,11 @@ const Backend = (() => {
   const enabled = !!(cfg.url && cfg.key && lib && lib.createClient);
   if (!enabled) return { enabled: false, ready: Promise.resolve(), fresh: Promise.resolve(), onError() {} };
 
+  // a password-reset link lands back on the admin page with "type=recovery" (or an error) in the address;
+  // read it before the Supabase library tidies the address up
+  const linkInfo = new URLSearchParams((location.hash || '').slice(1) + '&' + (location.search || '').slice(1));
+  const recovery = { active: linkInfo.get('type') === 'recovery', error: linkInfo.get('error_description') || (linkInfo.get('error') ? 'This link is not valid.' : '') };
+
   const client = lib.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'dg-admin-auth' } });
   const CACHE = 'dg-cache-v1';
   let errorHandler = err => console.error(err);
@@ -131,6 +136,30 @@ const Backend = (() => {
   }
   const signOut = () => client.auth.signOut();
 
+  /* ---------- admin: passwords ---------- */
+  const friendlyAuth = msg => (/rate limit|too many/i.test(msg) ? 'Too many emails just now. Please wait a while and try again.'
+    : /different from the old/i.test(msg) ? 'Choose a password you haven’t used before.'
+    : /weak|at least/i.test(msg) ? 'Choose a longer, stronger password.' : msg);
+  // emails a link that opens this admin page with a "Set a new password" window
+  async function sendPasswordReset(email) {
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + location.pathname });
+    if (error) throw new Error(friendlyAuth(error.message));
+  }
+  async function setNewPassword(password) {
+    const { error } = await client.auth.updateUser({ password });
+    if (error) throw new Error(friendlyAuth(error.message));
+    recovery.active = false;
+  }
+  // signed in already: check the current password first, so nobody can change it on a laptop left open
+  async function changePassword(current, password) {
+    const { data } = await client.auth.getSession();
+    const email = data.session && data.session.user.email;
+    if (!email) throw new Error('Please sign in again.');
+    const check = await client.auth.signInWithPassword({ email, password: current });
+    if (check.error) throw new Error('Your current password is not right.');
+    await setNewPassword(password);
+  }
+
   /* ---------- admin: orders ---------- */
   const getOrders = async () => (await run('Loading orders', client.from('orders').select('*, order_items(*)').order('created_at', { ascending: false }).limit(1000))).map(toOrder);
   async function updateOrder(id, change) {
@@ -169,7 +198,7 @@ const Backend = (() => {
     onError: fn => { errorHandler = fn; },
     saveStock, insertBatch, updateBatch, insertReview, deleteReview,
     uploadReceipt, placeOrder,
-    signIn, getSession, signOut, getOrders, updateOrder, receiptUrl,
+    signIn, getSession, signOut, recovery, sendPasswordReset, setNewPassword, changePassword, getOrders, updateOrder, receiptUrl,
     saveProduct, deleteProduct, savePromo, deletePromo
   };
 })();

@@ -67,6 +67,11 @@ Setting it up from scratch is described step by step in `supabase/SETUP.md`.
   the admin through Resend.
 - **Admin:** real sign-in (Supabase Auth). Only accounts listed in the `admins` table can use the dashboard.
   The dashboard checks for new orders every minute.
+- **Passwords:** “Forgot password?” on the login screen emails a reset link that opens the admin page with a
+  “Set a new password” window; the key icon at the top of the dashboard changes the password (the current one
+  is checked first). In Supabase → **Authentication → URL Configuration**, set **Site URL** and add a
+  **Redirect URL** with your admin page address (e.g. `https://josephajigboteso.github.io/divine-grace-chips/admin.html`).
+  Supabase's built-in email sends only a few reset emails per hour.
 - **Security:** row-level security on every table. Customers can read products, stock, batches, reviews and
   the flyer, and can only add orders through `place_order()`. Orders, phone numbers and receipts are
   visible to admins only. The public key in `supabase-config.js` is meant to be public; never put the

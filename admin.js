@@ -134,6 +134,7 @@
   /* ======================= connected to Supabase ======================= */
   if (AdminData.live) {
     document.querySelector('.demo-note').hidden = true;
+    $('forgotLink').hidden = false; $('pwChangeBtn').hidden = false;
     const pill = document.querySelector('.demo-pill');
     pill.classList.add('is-live'); pill.title = 'Connected to your Supabase database';
     pill.innerHTML = '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Live';
@@ -1309,17 +1310,85 @@
 
   Promo.onChange(() => { if (!promoDirty) loadPromoForm(); });
 
+  /* ======================= passwords =======================
+     forgot   (login screen)  email → a reset link from Supabase
+     recovery (reset link)    set a new password
+     change   (key button)    current password, then the new one twice */
+  const PW = {
+    forgot: { title: 'Reset your password', intro: 'Enter your admin email. We’ll email you a link to set a new password.', submit: 'Send reset link', fields: ['pwEmailField'] },
+    recovery: { title: 'Set a new password', intro: 'Choose a new password for your admin login.', submit: 'Save new password', fields: ['pwNewField', 'pwConfirmField'] },
+    change: { title: 'Change password', intro: 'Enter your current password, then your new one twice.', submit: 'Change password', fields: ['pwCurrentField', 'pwNewField', 'pwConfirmField'] }
+  };
+  let pwMode = 'change';
+  const pwSay = (text, tone = 'error') => { $('pwMessage').className = 'form-message ' + tone; $('pwMessage').textContent = text; };
+  const openPw = mode => {
+    pwMode = mode; const m = PW[mode];
+    $('pwForm').reset(); $('pwMessage').className = 'form-message'; $('pwMessage').textContent = '';
+    $('pwTitle').textContent = m.title; $('pwIntro').textContent = m.intro; $('pwSubmit').textContent = m.submit; $('pwSubmit').disabled = false;
+    ['pwEmailField', 'pwCurrentField', 'pwNewField', 'pwConfirmField'].forEach(id => { $(id).hidden = !m.fields.includes(id); });
+    $('pwShow').closest('label').hidden = mode === 'forgot';
+    ['pwCurrent', 'pwNew', 'pwConfirm'].forEach(id => { $(id).type = 'password'; });
+    if (mode === 'forgot') $('pwEmail').value = $('loginEmail').value.trim();
+    const ov = $('pwModal'); ov.hidden = false;
+    requestAnimationFrame(() => ov.classList.add('is-open'));
+    document.body.classList.add('viewer-open');
+    $(m.fields[0].replace('Field', '')).focus();
+  };
+  const closePw = () => {
+    const ov = $('pwModal'); ov.classList.remove('is-open');
+    document.body.classList.remove('viewer-open');
+    setTimeout(() => { ov.hidden = true; }, 250);
+  };
+  $('forgotLink').addEventListener('click', () => openPw('forgot'));
+  $('pwChangeBtn').addEventListener('click', () => openPw('change'));
+  $('pwClose').addEventListener('click', closePw);
+  $('pwCancel').addEventListener('click', closePw);
+  $('pwModal').addEventListener('click', e => { if (e.target === $('pwModal')) closePw(); });
+  $('pwShow').addEventListener('change', e => { ['pwCurrent', 'pwNew', 'pwConfirm'].forEach(id => { $(id).type = e.target.checked ? 'text' : 'password'; }); });
+
+  $('pwForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('pwSubmit');
+    if (pwMode === 'forgot') {
+      const email = $('pwEmail').value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { pwSay('Enter your admin email address.'); $('pwEmail').focus(); return; }
+      btn.disabled = true;
+      try {
+        await AdminData.sendPasswordReset(email);
+        pwSay('If that email has an admin account, a reset link is on its way. Check your inbox (and Spam). The link works once.', 'success');
+      } catch (err) { pwSay(err.message); btn.disabled = false; }
+      return;
+    }
+    const current = $('pwCurrent').value, next = $('pwNew').value, again = $('pwConfirm').value;
+    if (pwMode === 'change' && !current) { pwSay('Enter your current password.'); $('pwCurrent').focus(); return; }
+    if (next.length < 8) { pwSay('Your new password needs at least 8 characters.'); $('pwNew').focus(); return; }
+    if (next !== again) { pwSay('The two new passwords don’t match.'); $('pwConfirm').focus(); return; }
+    btn.disabled = true;
+    try {
+      if (pwMode === 'change') await AdminData.changePassword(current, next); else await AdminData.setNewPassword(next);
+      closePw();
+      toast('Password changed. Use the new one next time you sign in.');
+    } catch (err) { pwSay(err.message); btn.disabled = false; }
+  });
+
   /* ======================= shared keyboard ======================= */
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (!$('confirmModal').hidden) return;
+    if (!$('pwModal').hidden) { closePw(); return; }
     if (!$('orderDrawer').hidden) closeDrawer();
     else if (!$('productModal').hidden) closeModal();
   });
 
   /* ======================= start ======================= */
   (async () => {
+    const link = AdminData.recovery || {};                    // opened from a password-reset email?
     const session = await AdminData.getSession();
     if (session) showApp(session); else showLogin();
+    if (link.active && session) openPw('recovery');
+    else if (link.active || link.error) {
+      const msg = $('loginMessage'); msg.className = 'form-message error';
+      msg.textContent = 'This password link has expired or was already used. Tap “Forgot password?” to get a new one.';
+    }
   })();
 })();

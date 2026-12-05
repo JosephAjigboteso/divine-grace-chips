@@ -270,6 +270,10 @@ if (typeof Backend !== 'undefined' && Backend.enabled) {
     signIn: (email, password) => Backend.signIn(email, password),
     getSession: () => Backend.getSession(),
     signOut: () => Backend.signOut(),
+    recovery: Backend.recovery,
+    sendPasswordReset: email => Backend.sendPasswordReset(email),
+    setNewPassword: password => Backend.setNewPassword(password),
+    changePassword: (current, password) => Backend.changePassword(current, password),
 
     getOrders: () => Backend.getOrders(),
     updateOrderStatus: (orderId, status) => Backend.updateOrder(orderId, o => {
